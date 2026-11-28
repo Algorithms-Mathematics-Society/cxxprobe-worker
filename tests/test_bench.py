@@ -142,12 +142,38 @@ def test_a_benchmark_job_needs_its_team_revision_and_hidden_input(tmp_path):
     for missing in ("team_id", "revision", "revision_seq", "benchmark_input"):
         with pytest.raises(ValueError, match=missing):
             bench_job(contest, parts, hidden, **{missing: None})
-    with pytest.raises(ValueError, match="no fallback"):
-        bench_job(contest, parts, hidden, fallback={"1": "reference"})
     with pytest.raises(ValueError, match="only a benchmark job"):
         Job(job_id="j", package_path="/p", submission_path="/s", team_id="t")
     with pytest.raises(JobError):
         Job.from_dict({"job_id": "j", "job_type": "benchmark", "package_path": "/p"})
+
+
+def test_a_benchmark_job_accepts_a_reference_fallback(tmp_path):
+    """A team short a member still gets its own timing and flamegraph.
+
+    Refusing the whole benchmark until every part lands means a team sees no
+    performance feedback at all for the first part of a round, which is when
+    it is most useful. The API records which labels were substituted so the
+    result can be kept out of the cross-team ranking.
+    """
+    contest, parts, hidden = make_contest(tmp_path)
+    one = {"1": parts["1"]}
+    job = bench_job(contest, one, hidden, fallback={"2": "reference"})
+    assert job.fallback == {"2": "reference"}
+
+
+def test_a_benchmark_job_rejects_a_label_that_is_both_submitted_and_substituted(tmp_path):
+    """Two sources for one label; argv order would decide, which is no rule."""
+    contest, parts, hidden = make_contest(tmp_path)
+    with pytest.raises(ValueError, match="both submitted and given a fallback"):
+        bench_job(contest, parts, hidden, fallback={"1": "reference"})
+
+
+def test_a_benchmark_job_still_needs_at_least_one_submitted_part(tmp_path):
+    """All-reference would time the setters' code and call it the team's."""
+    contest, parts, hidden = make_contest(tmp_path)
+    with pytest.raises(ValueError, match="at least one entry in parts"):
+        bench_job(contest, {}, hidden, fallback={"1": "reference"})
 
 
 def test_a_bencher_never_runs_two_jobs_at_once():
