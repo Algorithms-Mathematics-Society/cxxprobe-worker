@@ -66,6 +66,7 @@ class Worker:
         self._jobs_claimed = 0
         # Monotonic; -inf so the first check-in always fires.
         self._last_check_in = float("-inf")
+        self._unhealthy_streak = 0
 
     @property
     def metrics(self) -> Metrics:
@@ -104,7 +105,10 @@ class Worker:
         """
         if not result.should_retry:
             return result
-        if lease.delivery_attempt < self._config.queue.max_delivery_attempts:
+        limit = self._config.queue.max_delivery_attempts
+        if self._config.role == "bencher":
+            limit = min(limit, self._config.bench.max_noisy_attempts)
+        if lease.delivery_attempt < limit:
             return result
         self._log.error(
             "job.gave_up",
@@ -248,10 +252,21 @@ class Worker:
         if self._calibrator.due(now):
             self._calibrator.run(now)
         if self._calibrator.state.ok:
+            self._unhealthy_streak = 0
             return True
-        self._health.write(f"unhealthy: {self._calibrator.state.reason}")
+        reason = self._calibrator.state.reason
+        self._health.write(f"unhealthy: {reason}")
         self._metrics.incr("calibration_refusals")
-        self._sleep_between_polls()
+        # shortcut: the control plane's heartbeat has no health field, so this
+        # is visible only in the log and health file until the API grows one.
+        self._log.warning("bencher.unhealthy", reason=reason, streak=self._unhealthy_streak)
+        # Exponential from the poll interval, capped; the exponent is clamped
+        # so a long outage cannot overflow the float.
+        poll = self._config.queue.poll_interval_seconds
+        cap = self._config.bench.unhealthy_backoff_max_seconds
+        wait = min(poll * 2 ** min(self._unhealthy_streak, 30), cap)
+        self._unhealthy_streak += 1
+        self._stopping.wait(wait)
         return False
 
     def _run_one(self, lease: Lease) -> None:

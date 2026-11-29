@@ -499,3 +499,46 @@ def test_a_real_benchmark_job_end_to_end(tmp_path, workspaces, storage, logger):
     assert record["status"] == "OK"
     assert record["input_hash"] == hashlib.sha256(b"400000\n").hexdigest()
     assert any(p["owner"] == "1" and p["share"] > 0.5 for p in record["parts_profile"])
+
+
+def test_an_unhealthy_bencher_backs_off_exponentially_to_a_cap_and_resets(
+    config, job_queue, logger, tmp_path
+):
+    bencher = config.model_copy(update={"role": "bencher"})
+    bencher.queue.poll_interval_seconds = 2.0
+    bencher.bench.unhealthy_backoff_max_seconds = 10.0
+    calibrator = Calibrator("unused", BenchConfig(), logger)
+    worker = worker_for(bencher, job_queue, logger, RecordingExecutor(), calibrator)
+    waits: list[float] = []
+    worker._stopping.wait = lambda t: waits.append(t)  # type: ignore
+    calibrator.due = lambda _now: False  # type: ignore
+
+    for _ in range(5):
+        assert not worker._healthy_to_claim()
+    assert waits == [2.0, 4.0, 8.0, 10.0, 10.0]
+    assert worker.metrics.get("calibration_refusals") == 5
+
+    calibrator.state.ok = True
+    assert worker._healthy_to_claim()
+    calibrator.state.ok = False
+    worker._healthy_to_claim()
+    assert waits[-1] == 2.0
+
+
+def test_the_unhealthy_status_is_logged_for_staff(
+    config,
+    job_queue,
+    logger,
+    tmp_path,
+):
+    # The heartbeat API has no health field, so the log and health file are
+    # the only report; see the issue for the API change this needs.
+    drifted, _ = fake_engine(tmp_path, "calibrate_drift")
+    bencher = config.model_copy(update={"role": "bencher"})
+    calibrator = Calibrator(str(drifted), BenchConfig(calibration_baseline_ns=1000), logger)
+    health = tmp_path / "health.json"
+    worker = worker_for(bencher, job_queue, logger, RecordingExecutor(), calibrator, health)
+    worker._stopping.wait = lambda _t: True  # type: ignore
+    worker._healthy_to_claim()
+    assert json.loads(health.read_text())["state"].startswith("unhealthy: ")
+    assert worker.metrics.get("calibration_refusals") == 1

@@ -311,3 +311,36 @@ def test_registration_is_retried_when_the_api_was_not_up_yet(config, job_queue, 
     worker.run_once()
     assert control_plane.registrations >= 2, "gave up after the first refusal"
     assert control_plane.registered
+
+
+def test_a_bencher_gives_up_on_a_noisy_job_after_max_noisy_attempts(
+    config, job_queue, logger, tmp_path
+):
+    bencher = config.model_copy(update={"role": "bencher"})
+    bencher.bench.max_noisy_attempts = 2
+    control_plane = RecordingControlPlane()
+    worker = make_worker(
+        bencher, job_queue, StubExecutor(JobStatus.RETRYABLE), logger, control_plane
+    )
+    job_queue.publish(
+        Job(
+            job_id="b",
+            job_type="benchmark",
+            project_slug="order-desk",
+            package_path="p",
+            parts={"a": "a.cpp"},
+            team_id="t",
+            revision="r",
+            revision_seq=1,
+            benchmark_input="i",
+        )
+    )
+
+    worker.run_once()
+    assert job_queue.depth() == 1
+    worker.run_once()
+
+    last = control_plane.published[-1]
+    assert last.status is JobStatus.FAILED
+    assert "after 2 attempts" in (last.error or "")
+    assert job_queue.depth() == 0
