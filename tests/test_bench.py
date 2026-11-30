@@ -171,7 +171,7 @@ def test_a_benchmark_job_rejects_a_label_that_is_both_submitted_and_substituted(
 
 def test_a_benchmark_job_still_needs_at_least_one_submitted_part(tmp_path):
     """All-reference would time the setters' code and call it the team's."""
-    contest, parts, hidden = make_contest(tmp_path)
+    contest, _parts, hidden = make_contest(tmp_path)
     with pytest.raises(ValueError, match="at least one entry in parts"):
         bench_job(contest, {}, hidden, fallback={"1": "reference"})
 
