@@ -85,6 +85,14 @@ class Job(BaseModel):
     job: unlike a problem package, a contest pack can hold several."""
 
     fallback: dict[str, Literal["reference", "empty"]] | None = None
+    """Parts to substitute rather than build from a submission.
+
+    Benchmarks accept this as integration does. A team short a member, or one
+    early in a round, otherwise gets no timing at all until every part lands;
+    substituting the reference gives them their own flamegraph meanwhile. The
+    API records which labels were substituted so a partial result can be kept
+    out of the cross-team ranking, where it would not be comparable.
+    """
     """Part label → what cxxprobe substitutes when that part is not supplied.
 
     ``reference`` keeps the other parts gradeable when one never showed up;
@@ -196,10 +204,6 @@ class Job(BaseModel):
             missing = [name for name, value in bench_only.items() if value in (None, "")]
             if missing:
                 raise ValueError(f"a benchmark job needs {', '.join(missing)}")
-            if self.fallback:
-                raise ValueError(
-                    "a benchmark job times every part as submitted; it takes no fallback"
-                )
             if not PART_LABEL.fullmatch(self.team_id or ""):
                 raise ValueError(f"team_id {self.team_id!r} is not a plain name")
         else:
@@ -222,6 +226,12 @@ class Job(BaseModel):
         for label in [*self.parts, *(self.fallback or {})]:
             if not PART_LABEL.fullmatch(label):
                 raise ValueError(f"part label {label!r} is not a plain name")
+        # A label is either submitted or substituted, never both: the two would
+        # disagree about which source to build and the winner would depend on
+        # argv order.
+        both = sorted(set(self.parts) & set(self.fallback or {}))
+        if both:
+            raise ValueError(f"part(s) {', '.join(both)} are both submitted and given a fallback")
         return self
 
     @classmethod
