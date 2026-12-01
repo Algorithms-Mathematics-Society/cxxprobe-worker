@@ -32,7 +32,8 @@ apt-get update -qq
 # `compiler: { cxx: g++-14 }`. Install both, change neither default, so
 # problems written for `g++` judge exactly as they did.
 apt-get install -y -qq --no-install-recommends \
-  ca-certificates curl unzip git g++ g++-14 cgroup-tools python3 python3-venv
+  ca-certificates curl unzip git g++ g++-14 cgroup-tools python3 python3-venv \
+  libboost-dev nlohmann-json3-dev
 
 echo "── toolchain check ────────────────────────────────────"
 # A host whose g++-14 cannot build these would return Compilation Error for

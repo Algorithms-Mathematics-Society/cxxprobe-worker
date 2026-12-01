@@ -28,7 +28,8 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 # binutils (nm) for profile symbolisation; the rest as for judging.
 apt-get install -y -qq --no-install-recommends \
-  ca-certificates curl unzip git g++ g++-14 binutils cgroup-tools python3 python3-venv
+  ca-certificates curl unzip git g++ g++-14 binutils cgroup-tools python3 python3-venv \
+  libboost-dev nlohmann-json3-dev
 
 echo "── aws cli ────────────────────────────────────────────"
 curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscli.zip

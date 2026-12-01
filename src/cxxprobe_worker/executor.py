@@ -892,6 +892,11 @@ class JobExecutor:
         ]
         for label, path in sorted(staged.items()):
             argv += ["--submission", f"{label}={path}"]
+        # Never implicit: cxxprobe's default for an unsupplied part is the
+        # reference, a setter convenience, so a job that wants a substitution
+        # says so per label.
+        for label, mode in sorted((job.fallback or {}).items()):
+            argv += ["--fallback", f"{label}={mode}"]
         if any(path.is_file() for path in workspace.parts_dir.glob("*.bundle.zip")):
             argv.append("--candidate-bundle")
         argv += [
