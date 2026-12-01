@@ -21,7 +21,7 @@ REGION=ap-south-1
 ZONE="${BENCH_ZONE:-ap-south-1a}"
 TYPE=c7i.xlarge
 TAG=ams-bench
-PROFILE="${BENCH_INSTANCE_PROFILE:-ams-judge-worker}"
+PROFILE="${BENCH_INSTANCE_PROFILE:-ams-worker-profile}"
 DEFAULT_SIZE=3
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
