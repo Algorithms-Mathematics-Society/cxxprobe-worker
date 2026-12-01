@@ -53,7 +53,12 @@ class IControlPlane(Protocol):
     def register(self, hostname: str, version: str = "") -> str | None: ...
 
     def heartbeat(
-        self, running_jobs: int = 0, cpu_percent: int = 0, memory_percent: int = 0
+        self,
+        running_jobs: int = 0,
+        cpu_percent: int = 0,
+        memory_percent: int = 0,
+        health: str = "ok",
+        health_reason: str = "",
     ) -> None:
         """Say this worker is alive.
 
@@ -629,7 +634,12 @@ class ControlPlaneClient:
         return self._worker_uid
 
     def heartbeat(
-        self, running_jobs: int = 0, cpu_percent: int = 0, memory_percent: int = 0
+        self,
+        running_jobs: int = 0,
+        cpu_percent: int = 0,
+        memory_percent: int = 0,
+        health: str = "ok",
+        health_reason: str = "",
     ) -> None:
         if not self.enabled or not self._worker_uid:
             return
@@ -641,6 +651,8 @@ class ControlPlaneClient:
                     "running_jobs": running_jobs,
                     "cpu_percent": cpu_percent,
                     "memory_percent": memory_percent,
+                    "health": health,
+                    "health_reason": health_reason,
                 },
             )
         except Exception as exc:

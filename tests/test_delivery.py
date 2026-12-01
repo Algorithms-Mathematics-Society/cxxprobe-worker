@@ -447,3 +447,18 @@ def test_stale_known_retired_token_acknowledged_and_unknown_token_409_not_acked(
     assert rig.payloads[0]["attempt_token"] == rig.payloads[1]["attempt_token"]
     assert rig.queue.depth() == 0
     assert rig.executor.execute.call_count == 1
+
+
+def test_heartbeat_payload_carries_health(rig: Rig):
+    seen: list[dict[str, Any]] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200)
+
+    rig.plane._client = httpx.Client(
+        base_url=rig.config.control_plane.base_url, transport=httpx.MockTransport(record)
+    )
+    rig.plane.heartbeat()
+    rig.plane.heartbeat(health="unhealthy", health_reason="drift")
+    assert [(p["health"], p["health_reason"]) for p in seen] == [("ok", ""), ("unhealthy", "drift")]

@@ -219,6 +219,14 @@ class BenchConfig(BaseModel):
     calibration_every_seconds: float = Field(default=900.0, gt=0)
     calibration_every_jobs: int = Field(default=10, ge=1)
 
+    unhealthy_backoff_max_seconds: float = Field(default=300.0, gt=0)
+    """Cap on the exponential wait between re-checks of an unhealthy bencher,
+    which starts at the queue poll interval and resets once healthy."""
+
+    max_noisy_attempts: int = Field(default=3, ge=1)
+    """Deliveries of one job a bencher may spend on noisy results before it
+    reports a failure. Bounded further by ``queue.max_delivery_attempts``."""
+
     min_team_interval_seconds: float = Field(default=300.0, ge=0)
     """Shortest gap between two benchmarks of one team; zero disables. The
     pool is small and uncontended by design, so no team may monopolise it."""
