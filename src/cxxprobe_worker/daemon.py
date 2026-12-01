@@ -257,8 +257,6 @@ class Worker:
         reason = self._calibrator.state.reason
         self._health.write(f"unhealthy: {reason}")
         self._metrics.incr("calibration_refusals")
-        # shortcut: the control plane's heartbeat has no health field, so this
-        # is visible only in the log and health file until the API grows one.
         self._log.warning("bencher.unhealthy", reason=reason, streak=self._unhealthy_streak)
         # Exponential from the poll interval, capped; the exponent is clamped
         # so a long outage cannot overflow the float.
@@ -305,7 +303,14 @@ class Worker:
         self._last_check_in = now
         if not plane.registered:
             plane.register(hostname=self._config.worker_id, version=__version__)
-        plane.heartbeat(running_jobs=running_jobs)
+        # Judges have no calibrator and always report "ok".
+        state = self._calibrator.state if self._calibrator is not None else None
+        bad = state is not None and not state.ok
+        plane.heartbeat(
+            running_jobs=running_jobs,
+            health="unhealthy" if bad else "ok",
+            health_reason=state.reason if state is not None and bad else "",
+        )
 
     def run(self) -> int:
         """Poll until stopped or ``max_jobs`` is reached. Returns jobs processed."""

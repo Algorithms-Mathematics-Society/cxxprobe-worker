@@ -189,6 +189,7 @@ class RecordingControlPlane:
         self.registered = False
         self.registrations = 0
         self.heartbeats: list[int] = []
+        self.health: list[tuple[str, str]] = []
 
     @property
     def enabled(self) -> bool:
@@ -200,9 +201,15 @@ class RecordingControlPlane:
         return "worker-uid"
 
     def heartbeat(
-        self, running_jobs: int = 0, cpu_percent: int = 0, memory_percent: int = 0
+        self,
+        running_jobs: int = 0,
+        cpu_percent: int = 0,
+        memory_percent: int = 0,
+        health: str = "ok",
+        health_reason: str = "",
     ) -> None:
         self.heartbeats.append(running_jobs)
+        self.health.append((health, health_reason))
 
     def publish_result(self, result: JobResult) -> bool:
         self.published.append(result)

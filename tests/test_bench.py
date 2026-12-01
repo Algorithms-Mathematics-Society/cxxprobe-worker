@@ -531,8 +531,6 @@ def test_the_unhealthy_status_is_logged_for_staff(
     logger,
     tmp_path,
 ):
-    # The heartbeat API has no health field, so the log and health file are
-    # the only report; see the issue for the API change this needs.
     drifted, _ = fake_engine(tmp_path, "calibrate_drift")
     bencher = config.model_copy(update={"role": "bencher"})
     calibrator = Calibrator(str(drifted), BenchConfig(calibration_baseline_ns=1000), logger)
@@ -542,3 +540,18 @@ def test_the_unhealthy_status_is_logged_for_staff(
     worker._healthy_to_claim()
     assert json.loads(health.read_text())["state"].startswith("unhealthy: ")
     assert worker.metrics.get("calibration_refusals") == 1
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_check_in_reports_the_calibrators_health(config, job_queue, logger, ok):
+    from tests.test_daemon import RecordingControlPlane
+
+    plane = RecordingControlPlane()
+    bencher = config.model_copy(update={"role": "bencher"})
+    calibrator = Calibrator("unused", BenchConfig(), logger)
+    calibrator.state.ok = ok
+    calibrator.state.reason = "" if ok else "drifted 40%"
+    worker = worker_for(bencher, job_queue, logger, RecordingExecutor(), calibrator)
+    worker._control_plane = plane  # type: ignore[assignment]
+    worker._check_in(0, force=True)
+    assert plane.health == ([("ok", "")] if ok else [("unhealthy", "drifted 40%")])
