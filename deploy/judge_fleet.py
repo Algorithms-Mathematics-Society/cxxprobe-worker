@@ -41,9 +41,30 @@ from pathlib import Path
 
 ACCOUNT = "362249012864"
 HOME_REGION = "ap-south-1"
-QUEUE = os.environ.get(
-    "JUDGE_QUEUE", f"https://sqs.{HOME_REGION}.amazonaws.com/{ACCOUNT}/submission-evaluation"
-)
+def _queues() -> tuple[str, ...]:
+    """Every queue a worker drains, because sizing must see all of them.
+
+    The workers take work from two: `submission-submit` is their *priority*
+    queue and `submission-evaluation` the ordinary one (see
+    `config/spot.yaml`). The API publishes contest submissions to the priority
+    queue, so a controller that measured only `submission-evaluation` scored a
+    live round as idle: on 2026-12-02 three judge jobs sat queued for eight
+    minutes while this computed `target: 0` and launched nothing.
+
+    `JUDGE_QUEUES` overrides the set (comma-separated); `JUDGE_QUEUE` stays
+    accepted as the single-queue form it has always been.
+    """
+    if os.environ.get("JUDGE_QUEUES"):
+        return tuple(q.strip() for q in os.environ["JUDGE_QUEUES"].split(",") if q.strip())
+    if os.environ.get("JUDGE_QUEUE"):
+        return (os.environ["JUDGE_QUEUE"],)
+    base = f"https://sqs.{HOME_REGION}.amazonaws.com/{ACCOUNT}"
+    return (f"{base}/submission-submit", f"{base}/submission-evaluation")
+
+
+QUEUES = _queues()
+# The first queue is the one a single-queue caller means.
+QUEUE = QUEUES[0]
 NAME = "ams-judge"
 TYPE = "c7i-flex.large"
 VCPU = 2
@@ -83,6 +104,14 @@ BACKLOG_PER_INSTANCE = int(os.environ.get("JUDGE_BACKLOG_PER_INSTANCE", "24"))
 # is three minutes of genuinely empty queue — long enough that the lull
 # between two problems' submission bursts does not cost a fleet.
 QUIET_STEPS_BEFORE_SCALE_IN = 3
+
+# Instances to keep warm even with nothing queued. Scaling to a true zero
+# means the next submission pays a full ~90 s boot before it is even looked
+# at, and during a round that reads to a candidate as the judge being down.
+# One warm instance answers immediately and costs one small box.
+#
+# Set 0 to let the fleet go cold between contests.
+MIN_INSTANCES = int(os.environ.get("JUDGE_MIN_INSTANCES", "1"))
 
 # Scale-in hysteresis has to survive the process, not just the loop. The
 # controller is meant to run from a timer, which means every step is a fresh
@@ -184,24 +213,36 @@ def instance_count(region: str) -> int:
     return int(n or 0)
 
 
+def queue_depths() -> dict[str, tuple[int, int]]:
+    """(waiting, being judged) per queue, keyed by the queue's short name."""
+    depths: dict[str, tuple[int, int]] = {}
+    for url in QUEUES:
+        out = aws(
+            "sqs",
+            "get-queue-attributes",
+            "--queue-url",
+            url,
+            "--attribute-names",
+            "ApproximateNumberOfMessages",
+            "ApproximateNumberOfMessagesNotVisible",
+            "--query",
+            "Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]",
+            "--output",
+            "text",
+            region=HOME_REGION,
+        )
+        waiting, inflight = (int(x) for x in out.split())
+        depths[url.rsplit("/", 1)[-1]] = (waiting, inflight)
+    return depths
+
+
 def backlog() -> tuple[int, int]:
-    """(waiting, being judged). Waiting is what sizing keys off."""
-    out = aws(
-        "sqs",
-        "get-queue-attributes",
-        "--queue-url",
-        QUEUE,
-        "--attribute-names",
-        "ApproximateNumberOfMessages",
-        "ApproximateNumberOfMessagesNotVisible",
-        "--query",
-        "Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]",
-        "--output",
-        "text",
-        region=HOME_REGION,
+    """(waiting, being judged) across every queue the workers drain."""
+    depths = queue_depths()
+    return (
+        sum(w for w, _ in depths.values()),
+        sum(i for _, i in depths.values()),
     )
-    waiting, inflight = (int(x) for x in out.split())
-    return waiting, inflight
 
 
 def spread(total: int, caps: dict[str, int]) -> dict[str, int]:
@@ -467,6 +508,9 @@ def control_step(state: dict, dry_run: bool = False) -> dict:
     ceiling = sum(caps.values())
 
     wanted = math.ceil(waiting / BACKLOG_PER_INSTANCE) if waiting else 0
+    # The warm floor: never ask for fewer than this, so an idle queue keeps a
+    # judge ready instead of making the next submission wait for a boot.
+    wanted = max(wanted, MIN_INSTANCES)
     # Never drop below what is mid-flight: those jobs are on instances that
     # would otherwise be terminated out from under them.
     if inflight:
@@ -495,6 +539,7 @@ def control_step(state: dict, dry_run: bool = False) -> dict:
         "target": target,
         "ceiling": ceiling,
         "quiet_steps": state.get("quiet", 0),
+        "floor": MIN_INSTANCES,
     }
     if not dry_run and target != current:
         parallel(lambda r: set_desired(r, plan[r]), REGIONS)
@@ -540,8 +585,14 @@ def main() -> int:
             if n:
                 print(f"  {r}: {n}")
         print(f"total: {total} instances = {total * VCPU} vCPU")
-        waiting, inflight = backlog()
+        depths = queue_depths()
+        waiting = sum(w for w, _ in depths.values())
+        inflight = sum(i for _, i in depths.values())
         print(f"queue — waiting: {waiting}  judging: {inflight}")
+        # Per queue as well: a total of zero while one queue holds the whole
+        # backlog is exactly the failure this command exists to make visible.
+        for name, (w, i) in depths.items():
+            print(f"  {name}: waiting {w}, judging {i}")
     elif a.cmd == "destroy":
 
         def kill(region: str) -> str:
