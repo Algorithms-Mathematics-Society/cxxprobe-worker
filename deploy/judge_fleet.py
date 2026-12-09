@@ -61,7 +61,14 @@ def _queues() -> tuple[str, ...]:
     if os.environ.get("JUDGE_QUEUE"):
         return (os.environ["JUDGE_QUEUE"],)
     base = f"https://sqs.{HOME_REGION}.amazonaws.com/{ACCOUNT}"
-    return (f"{base}/submission-submit", f"{base}/submission-evaluation")
+    # cp-judge (Polygon problems) runs on the same hosts and drains its own
+    # pair, so a cp backlog must pull the same fleet up.
+    return (
+        f"{base}/submission-submit",
+        f"{base}/submission-evaluation",
+        f"{base}/cp-submit",
+        f"{base}/cp-evaluation",
+    )
 
 
 QUEUES = _queues()

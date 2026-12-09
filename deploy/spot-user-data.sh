@@ -20,6 +20,9 @@ exec > >(tee /var/log/spot-bootstrap.log) 2>&1
 
 CXXPROBE_VERSION="${CXXPROBE_VERSION:-v1.1.2}"
 WORKER_REF="${WORKER_REF:-main}"
+# cp-judge judges Polygon (competitive programming) problems on the same
+# hosts. Pinned to a tag for the same reason cxxprobe is.
+CPJUDGE_REF="${CPJUDGE_REF:-cbcdcb22180ffe9838c18dfff86d6e048c95ba90}"
 REGION=ap-south-1
 
 echo "── packages ───────────────────────────────────────────"
@@ -203,4 +206,21 @@ else
   systemctl status cxxprobe-worker --no-pager || true
   journalctl -u cxxprobe-worker -n 40 --no-pager || true
   exit 1
+fi
+
+echo "── cp-judge (Polygon problems) ────────────────────────"
+# Last, and in a bash of its own whose failure is only logged. Everything
+# above is what a cxxprobe round needs, and a problem installing cp-judge
+# (a mirror down, a toolchain package moved) must never take that down.
+# cp-judge's service is PartOf cxxprobe-worker, so the Spot drain above
+# stops it too.
+if curl -fsSL -o /usr/local/sbin/cp-judge-host-setup.sh \
+     "https://raw.githubusercontent.com/Algorithms-Mathematics-Society/cp-judge/${CPJUDGE_REF}/deploy/host-setup.sh" \
+   && CPJUDGE_REF="$CPJUDGE_REF" REGION="$REGION" bash /usr/local/sbin/cp-judge-host-setup.sh \
+        > /var/log/cp-judge-setup.log 2>&1; then
+  echo "cp-judge ready"
+  tail -n 12 /var/log/cp-judge-setup.log || true
+else
+  echo "CP-JUDGE SETUP FAILED (cxxprobe is unaffected)"
+  tail -n 40 /var/log/cp-judge-setup.log || true
 fi
