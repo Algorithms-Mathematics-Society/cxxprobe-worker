@@ -24,7 +24,18 @@ judge:
   timeout_seconds: 900
 
 bench:
-  repetitions: 7
+  # Fifteen, not seven. A batch is rejected when its IQR exceeds
+  # noise_threshold x median, and with seven samples the IQR is estimated
+  # from so few points that one perturbed run breaches the gate on its own.
+  # In the 18 December rehearsal the measurements that were *accepted* had a
+  # relative IQR of 0.13%-1.94% against a 5% gate -- 2.5x to 38x of headroom
+  # -- while 31% of all runs were rejected after all three attempts, 69% of
+  # them on one problem. That shape is isolated outliers in a small sample,
+  # not a workload that measures badly: the sample was too small to survive
+  # one bad run. Fifteen keeps the quartiles away from the extremes, and the
+  # reps are only about 6 s of a 36 s job, the rest being download, compile,
+  # verify and upload.
+  repetitions: 15
   warmups: 1
   attempts: 3
   noise_threshold: 0.05
